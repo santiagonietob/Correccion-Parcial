@@ -1,0 +1,87 @@
+defmodule Pieza do
+  defstruct [:codigo, :nombre, :valor, :unidad, :stock]
+end
+
+defmodule Movimiento do
+  defstruct [:codigo, :tipo, :cantidad, :fecha]
+end
+
+defmodule Parcial2 do
+  # 1A) Leer piezas.csv
+  def leer_piezas(archivo) do
+    case File.read(archivo) do
+      {:ok, txt} ->
+        lista = for l <- String.split(String.trim(txt), "\n") do
+          case String.split(l, ",") do
+            [c, n, v, u, s] ->
+              case {Integer.parse(v), Integer.parse(s)} do
+                {{val, ""}, {stk, ""}} -> %Pieza{codigo: c, nombre: n, valor: val, unidad: u, stock: stk}
+                _ -> :error
+              end
+            _ -> :error
+          end
+        end
+        if :error in lista, do: {:error, "dato inválido"}, else: {:ok, lista}
+      _ -> {:error, "no se pudo leer"}
+    end
+  end
+
+  # 1B) Recursivo
+  def contar_piezas_stock_menor([], _t), do: 0
+  def contar_piezas_stock_menor([%Pieza{stock: s} | r], t) when s < t, do: 1 + contar_piezas_stock_menor(r, t)
+  def contar_piezas_stock_menor([_ | r], t), do: contar_piezas_stock_menor(r, t)
+
+  # 2A) Leer movimientos.csv
+  def leer_movimientos(archivo) do
+    case File.read(archivo) do
+      {:ok, txt} ->
+        lista = for l <- String.split(String.trim(txt), "\n") do
+          case String.split(l, ",") do
+            [c, t, q, f] when t in ["ENTRADA", "SALIDA"] ->
+              case Integer.parse(q) do
+                {n, ""} when n > 0 -> %Movimiento{codigo: c, tipo: t, cantidad: n, fecha: f}
+                _ -> :error
+              end
+            _ -> :error
+          end
+        end
+        if :error in lista, do: {:error, "dato inválido"}, else: {:ok, lista}
+      _ -> {:error, "no se pudo leer"}
+    end
+  end
+
+  # 2A) Aplicar movimientos
+  def aplicar_movimientos(piezas, movs) do
+    Enum.map(piezas, fn p ->
+      d = Enum.reduce(movs, 0, fn m, a ->
+        if m.codigo == p.codigo,
+          do: a + (if m.tipo == "ENTRADA", do: m.cantidad, else: -m.cantidad),
+          else: a
+      end)
+      %Pieza{p | stock: p.stock + d}
+    end)
+  end
+
+  # 2B) Guardar en inventario_actual.csv
+  def guardar_inventario(nombre, piezas) do
+    texto = Enum.map(piezas, fn p -> "#{p.codigo},#{p.nombre},#{p.valor},#{p.unidad},#{p.stock}" end)
+    File.write(nombre, Enum.join(texto, "\n"))
+  end
+
+  # 3) Recursivo: resumen de movimientos
+  def resumen_movimientos([], _a, _b), do: {:ok, {0, 0}}
+  def resumen_movimientos(movs, a, b), do: resumen(movs, a, b, %{}, 0)
+  defp resumen([], _a, _b, dias, max), do: {:ok, {map_size(dias), max}}
+  defp resumen([%Movimiento{fecha: f, cantidad: q} | xs], a, b, d, m) do
+    if f >= a and f <= b,
+      do: resumen(xs, a, b, Map.put(d, f, true), ifq > m, do: q, else: m),
+      else: resumen(xs, a, b, d, m)
+  end
+
+  # 4) Recursivo: eliminar duplicados
+  def eliminar_duplicados_por_codigo([]), do: []
+  def eliminar_duplicados_por_codigo([x | xs]) do
+    r = eliminar_duplicados_por_codigo(xs)
+    if Enum.any?(r, &(&1.codigo == x.codigo)), do: r, else: [x | r]
+  end
+end
